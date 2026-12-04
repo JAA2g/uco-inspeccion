@@ -1,5 +1,5 @@
-// UCO PWA – Service Worker v6
-var CACHE = 'uco-v6';
+// UCO PWA – Service Worker v7
+var CACHE = 'uco-v7';
 var ARCHIVOS = [
   'index.html',
   'manifest.json',

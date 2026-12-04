@@ -877,6 +877,11 @@ function llamarJSONP_(params, timeoutMs) {
 }
 
 function mostrarResultadoUCO_(resp, linkBox) {
+  if (resp && resp.status === 'ok' && !resp.pdfUrl) {
+    // Respuesta del script ANTIGUO: guarda filas pero no genera PDF. No mostrar éxito.
+    toast('❌ La URL configurada en ⚙️ Sheets es la del script antiguo: guardó los datos pero NO generó el PDF. Configura la URL nueva y vuelve a pulsar.', 'error');
+    return;
+  }
   if (!resp || resp.status !== 'ok') {
     var msg = resp && resp.message ? resp.message : 'No se pudo confirmar la generación.';
     if (resp && resp.saved) msg += ' (Los datos sí quedaron guardados; puedes volver a pulsar para reintentar el PDF.)';
@@ -1072,7 +1077,7 @@ var deferredPrompt = null;
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){r.unregister();})});
-  navigator.serviceWorker.register('./sw.js?v=4').then(function(reg) {
+  navigator.serviceWorker.register('./sw.js?v=5').then(function(reg) {
     console.log('SW registrado:', reg.scope);
   }).catch(function(err) {
     console.log('SW error:', err);
