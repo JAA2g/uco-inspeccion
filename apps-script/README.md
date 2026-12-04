@@ -30,7 +30,7 @@
 7. Guarda el proyecto.
 8. Ejecuta manualmente `probarServicioUCO()` desde Apps Script y autoriza los permisos de Sheets, Docs y Drive. En el registro de ejecución revisa que `columnas`, `plantilla`, `marcadores`, `tablaComputos` y `carpeta` indiquen OK; si algo falta, el mensaje dice exactamente qué.
 9. Implementar → Administrar implementaciones → Editar → Nueva versión → Implementar.
-10. Para una aplicación institucional, restringe el acceso a usuarios autorizados del dominio cuando la configuración de Google Workspace lo permita. No publiques un endpoint de escritura institucional sin control de acceso.
+10. Acceso de la implementación: **Cualquier usuario de emavias** (decisión tomada). Cada celular debe tener abierta la cuenta `@emavias.com.bo` en el navegador donde se usa la app. Con este modo el POST pide inicio de sesión y la app usa JSONP automáticamente; como la URL admite ~8.000 caracteres (medido), las cotizaciones grandes se envían en varias partes que Apps Script une antes de procesar.
 11. Copia la URL terminada en `/exec` y configúrala en UCO mediante el botón ⚙️ Sheets.
 12. Aplica los cambios descritos en `INTEGRACION_INDEX.md` al `index.html` del repositorio y aumenta la versión de caché de `sw.js`.
 
