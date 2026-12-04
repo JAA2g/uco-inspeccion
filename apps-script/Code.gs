@@ -16,6 +16,7 @@ var CONFIG = {
   DESTINATION_FOLDER_NAME: 'FORMULARIO DE INSPECCIONES',
   DESTINATION_FOLDER_ID: '1Mm6mWK2S-iQxvLW-6zQrbZLTH2e2FX_D',
   ROWS_PER_PAGE: 11,
+  DETAIL_FONT_SIZE: 10, // Tamaño de letra de las filas de cómputos en el PDF.
   API_VERSION: '1.0.0'
 };
 

@@ -136,11 +136,6 @@ function fillDetailTable_(table, items) {
   }
   while (table.getNumRows() - firstDataRow > requiredRows) table.removeRow(table.getNumRows() - 1);
 
-  // En la plantilla, la primera fila de datos tiene un estilo propio (negrita, letra menor)
-  // y las demás otro. Se toma el tamaño y la fuente de la primera fila para todas, sin negrita.
-  var styles = [];
-  for (var c = 0; c < 5; c++) styles.push(cellTextStyle_(table.getRow(firstDataRow).getCell(c)));
-
   for (var i = 0; i < requiredRows; i++) {
     var item = items[i] || {};
     var row = table.getRow(firstDataRow + i);
@@ -148,34 +143,20 @@ function fillDetailTable_(table, items) {
     var values = [item.detalle || '', formatNumberUCO_(item.longitud), formatNumberUCO_(item.ancho), formatNumberUCO_(item.alto), item.observaciones || ''];
     for (var k = 0; k < 5; k++) {
       setCellText_(row.getCell(k), values[k]);
-      applyCellTextStyle_(row.getCell(k), styles[k]);
+      applyDetailStyle_(row.getCell(k));
     }
   }
 }
 
-function cellTextStyle_(cell) {
-  var style = { size: null, family: null };
-  if (cell.getNumChildren() > 0 && cell.getChild(0).getType() === DocumentApp.ElementType.PARAGRAPH) {
-    var text = cell.getChild(0).asParagraph().editAsText();
-    if (text.getText().length > 0) {
-      style.size = text.getFontSize(0);
-      style.family = text.getFontFamily(0);
-    } else {
-      var attrs = cell.getChild(0).asParagraph().getAttributes();
-      style.size = attrs[DocumentApp.Attribute.FONT_SIZE] || null;
-      style.family = attrs[DocumentApp.Attribute.FONT_FAMILY] || null;
-    }
-  }
-  return style;
-}
-
-function applyCellTextStyle_(cell, style) {
+/**
+ * Estilo uniforme para las filas de cómputos. Sin esto, la primera fila hereda la
+ * negrita de 9 pt del encabezado DETALLE y las demás quedan en 11 pt.
+ */
+function applyDetailStyle_(cell) {
   if (!(cell.getNumChildren() > 0 && cell.getChild(0).getType() === DocumentApp.ElementType.PARAGRAPH)) return;
   var text = cell.getChild(0).asParagraph().editAsText();
   if (text.getText().length === 0) return;
-  text.setBold(false);
-  if (style && style.size) text.setFontSize(style.size);
-  if (style && style.family) text.setFontFamily(style.family);
+  text.setBold(false).setFontFamily('Arial').setFontSize(CONFIG.DETAIL_FONT_SIZE || 10);
 }
 
 function setCellText_(cell, value) {
