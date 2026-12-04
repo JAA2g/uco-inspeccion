@@ -805,14 +805,56 @@ function enviarUCOPorPOST_(payload) {
     .finally(function () { if (timer) clearTimeout(timer); });
 }
 
+// Límite medido: la URL de Apps Script acepta ~8.000 caracteres. Por encima de
+// UCO_MAX_URL_DATA los datos se envían en varias partes y el servidor los une.
+var UCO_MAX_URL_DATA = 6000;
+
 function enviarUCOPorJSONP_(payload) {
+  var json = JSON.stringify(payload);
+  if (encodeURIComponent(json).length <= UCO_MAX_URL_DATA) {
+    return llamarJSONP_({ action: 'saveAndGenerate', data: json }, UCO_TIMEOUT_MS);
+  }
+  var partes = dividirParaURL_(json, UCO_MAX_URL_DATA);
+  var uploadId = 'up' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  var i = 0;
+  function siguiente() {
+    var ultima = (i === partes.length - 1);
+    return llamarJSONP_({ action: 'chunk', uploadId: uploadId, i: i, n: partes.length, part: partes[i] },
+                        ultima ? UCO_TIMEOUT_MS : 30000)
+      .then(function (resp) {
+        if (ultima) return resp;
+        if (!resp || resp.status !== 'partial') return resp; // Error del servidor: se muestra tal cual.
+        i++;
+        document.getElementById('btn-sheets-texto').textContent = 'Enviando parte ' + (i + 1) + ' de ' + partes.length + '…';
+        return siguiente();
+      });
+  }
+  return siguiente();
+}
+
+// Divide el texto en trozos cuyo tamaño codificado en URL no supere "max",
+// sin cortar caracteres especiales (pares sustitutos).
+function dividirParaURL_(texto, max) {
+  var partes = [];
+  while (texto.length) {
+    var k = Math.min(texto.length, max);
+    while (encodeURIComponent(texto.slice(0, k)).length > max) k = Math.floor(k * 0.8);
+    var c = texto.charCodeAt(k - 1);
+    if (k < texto.length && c >= 0xD800 && c <= 0xDBFF) k--;
+    partes.push(texto.slice(0, k));
+    texto = texto.slice(k);
+  }
+  return partes;
+}
+
+function llamarJSONP_(params, timeoutMs) {
   return new Promise(function (resolve, reject) {
-    var callbackName = 'uco_pdf_cb_' + Date.now();
+    var callbackName = 'uco_pdf_cb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
     var scriptTag = document.createElement('script');
     var finished = false;
     var timeout = setTimeout(function () {
       finish(); reject(new Error('No se recibió confirmación del servidor. Revisa la hoja antes de volver a enviar.'));
-    }, UCO_TIMEOUT_MS);
+    }, timeoutMs);
 
     function finish() {
       finished = true;
@@ -824,11 +866,11 @@ function enviarUCOPorJSONP_(payload) {
     window[callbackName] = function (resp) { if (finished) return; finish(); resolve(resp); };
     scriptTag.onerror = function () {
       if (finished) return; finish();
-      reject(new Error('No fue posible conectar con Google Apps Script. Verifica la URL y la implementación.'));
+      reject(new Error('No fue posible conectar con Google Apps Script. Verifica la URL y que el navegador tenga abierta la cuenta @emavias.com.bo.'));
     };
 
-    var query = '?action=saveAndGenerate&callback=' + encodeURIComponent(callbackName) +
-      '&data=' + encodeURIComponent(JSON.stringify(payload));
+    var query = '?callback=' + encodeURIComponent(callbackName);
+    Object.keys(params).forEach(function (k) { query += '&' + k + '=' + encodeURIComponent(params[k]); });
     scriptTag.src = webAppUrl.replace(/\?$/, '') + query;
     document.head.appendChild(scriptTag);
   });

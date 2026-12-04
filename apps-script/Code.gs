@@ -27,7 +27,9 @@ function doGet(e) {
   var response;
 
   try {
-    if (p.action === 'health' || !p.data) {
+    if (p.action === 'chunk') {
+      response = recibirFragmento_(p);
+    } else if (p.action === 'health' || !p.data) {
       response = {
         status: 'ok',
         service: 'UCO PDF API',
@@ -58,6 +60,34 @@ function doPost(e) {
     return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: safeError_(err) }))
       .setMimeType(ContentService.MimeType.JSON);
   }
+}
+
+/**
+ * Envío por partes (JSONP). Con acceso "Solo emavias" la app envía por GET y la URL
+ * admite ~8.000 caracteres; las cotizaciones grandes se dividen en fragmentos.
+ * Cada fragmento se guarda 30 min en caché; al llegar el último se une y se procesa.
+ */
+function recibirFragmento_(p) {
+  var id = String(p.uploadId || '');
+  var i = parseInt(p.i, 10);
+  var n = parseInt(p.n, 10);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) throw new Error('Identificador de envío inválido.');
+  if (!(n >= 1 && n <= 60 && i >= 0 && i < n)) throw new Error('Número de fragmento inválido.');
+
+  var cache = CacheService.getScriptCache();
+  cache.put('uco_up_' + id + '_' + i, String(p.part || ''), 1800);
+  if (i < n - 1) return { status: 'partial', received: i, total: n };
+
+  var keys = [];
+  for (var k = 0; k < n; k++) keys.push('uco_up_' + id + '_' + k);
+  var got = cache.getAll(keys);
+  var missing = keys.filter(function(key) { return typeof got[key] !== 'string'; });
+  if (missing.length) {
+    return { status: 'error', retryable: true, message: 'No llegaron ' + missing.length + ' de ' + n + ' partes del envío. Vuelve a intentar.' };
+  }
+  var json = keys.map(function(key) { return got[key]; }).join('');
+  cache.removeAll(keys);
+  return procesarSolicitudUCO_(JSON.parse(json));
 }
 
 function outputResponse_(obj, callback) {
