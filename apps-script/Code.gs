@@ -419,7 +419,7 @@ function findControlRecord_(sheet, quote) {
   var rows = sheet.getRange(2,1,last-1,11).getValues();
   for (var i = rows.length - 1; i >= 0; i--) {
     if (String(rows[i][1]).trim() === quote) {
-      return { row: i+2, inspectionId: rows[i][0], version: rows[i][2], hash: rows[i][3], totalComputos: rows[i][4], totalPaginas: rows[i][5], estado: rows[i][6], pdfId: rows[i][7], pdfUrl: rows[i][8], mensaje: rows[i][10] };
+      return { row: i+2, inspectionId: rows[i][0], cotizacion: String(rows[i][1]).trim(), version: rows[i][2], hash: rows[i][3], totalComputos: rows[i][4], totalPaginas: rows[i][5], estado: rows[i][6], pdfId: rows[i][7], pdfUrl: rows[i][8], mensaje: rows[i][10] };
     }
   }
   return null;
