@@ -29,7 +29,8 @@ function generarPdfDesdePlantilla_(data, version) {
 
       replaceMetadata_(targetBody, data);
       var pageCell = findLastPageCell_(targetBody);
-      if (pageCell) setCellText_(pageCell, 'PÁGINA: ' + (page + 1) + ' de ' + totalPages);
+      // Solo se sustituye el marcador: la etiqueta "PAGINA:" de la plantilla se conserva.
+      if (pageCell) pageCell.replaceText(escapeRegex_('<<Página>>'), (page + 1) + ' de ' + totalPages);
 
       var detailTable = findLastDetailTable_(targetBody);
       if (!detailTable) throw new Error('No se encontró en la plantilla la tabla que contiene el encabezado DETALLE / LONGITUD (M).');
