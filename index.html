@@ -400,10 +400,11 @@
         </div>
         <div id="resumen-datos"></div>
         <div class="acciones">
-          <button class="btn-accion btn-sheets" onclick="enviarSheets()">
-            <span id="btn-sheets-icon">📊</span>
-            <span id="btn-sheets-texto">Enviar a Google Sheets</span>
+          <button class="btn-accion btn-sheets" onclick="guardarYGenerarPDF()">
+            <span id="btn-sheets-icon">📄</span>
+            <span id="btn-sheets-texto">Guardar y generar PDF</span>
           </button>
+          <div id="pdf-link-result" style="display:none;margin-top:10px;text-align:center"></div>
           <button class="btn-accion btn-nuevo" onclick="nuevoFormulario()">
             🔄 Nuevo formulario
           </button>
@@ -717,97 +718,146 @@ function formatFecha(f) {
 }
 
 // ══════════════════════════════════════════════════════
-// ENVÍO A GOOGLE SHEETS  (JSONP + fallback no-cors)
+// GUARDAR EN SHEETS Y GENERAR PDF  (POST + respaldo JSONP)
 // ══════════════════════════════════════════════════════
-function enviarSheets() {
+// Envío principal: POST con fetch (CORS normal). Apps Script responde con cabecera
+// Access-Control-Allow-Origin: *, así que la app SÍ puede leer la respuesta real.
+// Respaldo: JSONP (GET) solo si el POST falla por red/CORS. Reenviar es seguro:
+// el servidor reconoce el mismo contenido (hash) y devuelve el mismo PDF sin duplicar filas.
+var UCO_TIMEOUT_MS = 120000; // La generación multipágina puede tardar más de 45 s.
+
+function guardarYGenerarPDF() {
   if (!webAppUrl) {
     abrirConfigSheets();
-    toast('⚠️ Primero configura la URL de Google Sheets', 'error');
+    toast('⚠️ Primero configura la URL de Google Apps Script', 'error');
     return;
   }
 
+  var computos = obtenerComputos();
+  if (!computos || !computos.length) {
+    toast('⚠️ Registra al menos un cómputo métrico.', 'error');
+    return;
+  }
+  if (!v('f-cotizacion')) { toast('⚠️ El número de cotización es obligatorio.', 'error'); return; }
+  if (!v('f-fecha'))      { toast('⚠️ La fecha de inspección es obligatoria.', 'error'); return; }
+
   var payload = {
-    timestamp:       new Date().toISOString(),
-    fecha:           v('f-fecha'),
-    cotizacion:      v('f-cotizacion'),
-    pagina:          v('f-pagina'),
-    empresa:         v('f-empresa'),
-    solicitante:     v('f-solicitante'),
-    telefono:        v('f-telefono'),
-    zona:            v('f-zona'),
-    calle:           v('f-calle'),
-    computos:        obtenerComputos(),
-    total_longitud:  document.getElementById('tot-long').textContent,
-    total_ancho:     document.getElementById('tot-ancho').textContent,
-    total_alto:      document.getElementById('tot-alto').textContent,
+    action: 'saveAndGenerate',
+    timestamp: new Date().toISOString(),
+    fecha: v('f-fecha'),
+    cotizacion: v('f-cotizacion'),
+    pagina: v('f-pagina'),
+    empresa: v('f-empresa'),
+    solicitante: v('f-solicitante'),
+    telefono: v('f-telefono'),
+    zona: v('f-zona'),
+    calle: v('f-calle'),
+    computos: computos,
+    total_longitud: document.getElementById('tot-long').textContent,
+    total_ancho: document.getElementById('tot-ancho').textContent,
+    total_alto: document.getElementById('tot-alto').textContent,
     total_resultado: document.getElementById('tot-result').textContent + ' ' + document.getElementById('tot-unid').textContent
   };
 
-  // Indicar carga
+  var button = document.querySelector('.btn-sheets');
+  var linkBox = document.getElementById('pdf-link-result');
+  if (linkBox) { linkBox.style.display = 'none'; linkBox.innerHTML = ''; }
   document.getElementById('btn-sheets-icon').innerHTML = '<span class="spinner"></span>';
-  document.getElementById('btn-sheets-texto').textContent = 'Enviando…';
-  document.querySelector('.btn-sheets').disabled = true;
+  document.getElementById('btn-sheets-texto').textContent = 'Guardando y generando PDF…';
+  button.disabled = true;
 
-  // ── INTENTO 1: JSONP ──
-  var cbName = 'uco_cb_' + Date.now();
-  var scriptTag = document.createElement('script');
-  var timer;
-  var respondio = false;
-
-  window[cbName] = function(resp) {
-    respondio = true;
-    clearTimeout(timer);
-    scriptTag.remove();
-    delete window[cbName];
-    resetBtnSheets();
-    if (resp && resp.status === 'ok') {
-      toast('✅ ' + (resp.filas || '?') + ' fila(s) guardadas en Sheets', 'ok');
-    } else {
-      toast('✅ Datos enviados a Google Sheets', 'ok');
-    }
-  };
-
-  // Si JSONP no responde en 9s → fallback no-cors
-  timer = setTimeout(function() {
-    if (respondio) return;
-    scriptTag.remove();
-    delete window[cbName];
-
-    // ── INTENTO 2: no-cors POST (siempre funciona, sin confirmación) ──
-    fetch(webAppUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify(payload)
+  enviarUCOPorPOST_(payload)
+    .catch(function () {
+      // Solo llega aquí por fallo de red/CORS/tiempo. Si el servidor respondió (aunque sea
+      // con status 'error'), el POST resuelve con esa respuesta y no se reintenta.
+      return enviarUCOPorJSONP_(payload);
     })
-    .then(function() {
+    .then(function (resp) {
       resetBtnSheets();
-      toast('✅ Datos enviados. Verifica tu hoja de cálculo.', 'ok');
+      mostrarResultadoUCO_(resp, linkBox);
     })
-    .catch(function() {
+    .catch(function (err) {
       resetBtnSheets();
-      toast('❌ Sin conexión. Revisa tu internet y URL.', 'error');
+      toast('❌ ' + (err && err.message ? err.message : 'No se pudo confirmar la generación.'), 'error');
     });
-  }, 9000);
+}
 
-  scriptTag.onerror = function() {
-    clearTimeout(timer);
-    scriptTag.remove();
-    delete window[cbName];
-    resetBtnSheets();
-    toast('❌ URL inválida. Revisa la configuración ⚙️', 'error');
-  };
+function enviarUCOPorPOST_(payload) {
+  var controller = window.AbortController ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () { controller.abort(); }, UCO_TIMEOUT_MS) : null;
+  return fetch(webAppUrl, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, // Petición simple: sin preflight.
+    body: JSON.stringify(payload),
+    signal: controller ? controller.signal : undefined
+  })
+    .then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })
+    .then(function (text) {
+      var resp;
+      try { resp = JSON.parse(text); }
+      catch (e) { throw new Error('Respuesta no válida del servidor (¿la implementación pide iniciar sesión?).'); }
+      return resp;
+    })
+    .finally(function () { if (timer) clearTimeout(timer); });
+}
 
-  scriptTag.src = webAppUrl +
-    '?callback=' + cbName +
-    '&data=' + encodeURIComponent(JSON.stringify(payload));
+function enviarUCOPorJSONP_(payload) {
+  return new Promise(function (resolve, reject) {
+    var callbackName = 'uco_pdf_cb_' + Date.now();
+    var scriptTag = document.createElement('script');
+    var finished = false;
+    var timeout = setTimeout(function () {
+      finish(); reject(new Error('No se recibió confirmación del servidor. Revisa la hoja antes de volver a enviar.'));
+    }, UCO_TIMEOUT_MS);
 
-  document.head.appendChild(scriptTag);
+    function finish() {
+      finished = true;
+      clearTimeout(timeout);
+      if (scriptTag.parentNode) scriptTag.parentNode.removeChild(scriptTag);
+      try { delete window[callbackName]; } catch (e) { window[callbackName] = undefined; }
+    }
+
+    window[callbackName] = function (resp) { if (finished) return; finish(); resolve(resp); };
+    scriptTag.onerror = function () {
+      if (finished) return; finish();
+      reject(new Error('No fue posible conectar con Google Apps Script. Verifica la URL y la implementación.'));
+    };
+
+    var query = '?action=saveAndGenerate&callback=' + encodeURIComponent(callbackName) +
+      '&data=' + encodeURIComponent(JSON.stringify(payload));
+    scriptTag.src = webAppUrl.replace(/\?$/, '') + query;
+    document.head.appendChild(scriptTag);
+  });
+}
+
+function mostrarResultadoUCO_(resp, linkBox) {
+  if (!resp || resp.status !== 'ok') {
+    var msg = resp && resp.message ? resp.message : 'No se pudo confirmar la generación.';
+    if (resp && resp.saved) msg += ' (Los datos sí quedaron guardados; puedes volver a pulsar para reintentar el PDF.)';
+    toast('❌ ' + msg, 'error');
+    return;
+  }
+
+  toast('✅ Cotización ' + resp.cotizacion + ': PDF generado. ' + resp.totalComputos + ' cómputos / ' + resp.totalPaginas + ' página(s).', 'ok');
+  if (linkBox && resp.pdfUrl) {
+    var a = document.createElement('a');
+    a.href = resp.pdfUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = '📄 Abrir PDF generado – Versión ' + resp.version;
+    a.style.cssText = 'display:inline-block;padding:12px 18px;background:#8b0000;color:#fff;border-radius:8px;text-decoration:none;font-weight:700';
+    linkBox.appendChild(a);
+    linkBox.style.display = 'block';
+  }
 }
 
 function resetBtnSheets() {
-  document.getElementById('btn-sheets-icon').textContent = '📊';
-  document.getElementById('btn-sheets-texto').textContent = 'Enviar a Google Sheets';
+  document.getElementById('btn-sheets-icon').textContent = '📄';
+  document.getElementById('btn-sheets-texto').textContent = 'Guardar y generar PDF';
   document.querySelector('.btn-sheets').disabled = false;
 }
 
@@ -980,7 +1030,7 @@ var deferredPrompt = null;
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){r.unregister();})});
-  navigator.serviceWorker.register('./sw.js?v=3').then(function(reg) {
+  navigator.serviceWorker.register('./sw.js?v=4').then(function(reg) {
     console.log('SW registrado:', reg.scope);
   }).catch(function(err) {
     console.log('SW error:', err);
